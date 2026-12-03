@@ -470,8 +470,8 @@
       veri.cariler = [
         {id:'cari_perakende', name:'Perakende Müşteri', tip:'musteri', telefon:'', note:'', isDefault:true},
         {id:'cari_banka', name:'Örnek Bank POS', tip:'banka', telefon:'', note:'Demo banka'},
-        {id:'cari_musteri1', name:'Ahmet Yılmaz', tip:'musteri', telefon:'0532 000 00 01', note:'Demo müşteri'},
-        {id:'cari_toptanci1', name:'Örnek Toptan Kuyumculuk', tip:'toptanci', telefon:'0212 000 00 02', note:'Demo toptancı'}
+        {id:'cari_musteri1', name:'Ahmet Yılmaz', tip:'musteri', segment:'kuyumcu', telefon:'0532 000 00 01', note:'Demo müşteri'},
+        {id:'cari_toptanci1', name:'Örnek Toptan Kuyumculuk', tip:'toptanci', segment:'toptanci', telefon:'0212 000 00 02', note:'Demo toptancı'}
       ];
       veri.opening.TRY = sira===0 ? 250000 : 120000;
       veri.opening.USD = 1500; veri.opening.EUR = 800;
@@ -550,6 +550,10 @@
     {label:'Has (Saf)', milyem:1000}
   ];
   const CARI_TIP_LABEL = {musteri:'Müşteri', toptanci:'Toptancı', personel:'Personel', banka:'Banka', sube:'Diğer Şube'};
+  // Toptancı müşteri tipi (segment): cari tipinden ayrı, listeleme/raporda filtre için.
+  const CARI_SEGMENT_LABEL = {kuyumcu:'Kuyumcu', atolye:'Atölye', toptanci:'Toptancı', diger:'Diğer'};
+  function cariSegmentEtiketi(c){ return c && c.segment && CARI_SEGMENT_LABEL[c.segment] ? CARI_SEGMENT_LABEL[c.segment] : ''; }
+  let cariSegmentFiltre = '';
   const GRUP_LABEL = {gram:'Barkodsuz · Gram Altın', sarrafiye:'Bilezik Grubu', ziynet:'Ziynet Grubu', ata:'Ata Grubu', resat:'Reşat Grubu', hurda:'Hurda Grubu', mamulham:'Barkodsuz Mamül', gumus:'Gümüş Grubu'};
   const VARLIK_LABEL = {HAS:'HAS', TRY:'TL', USD:'USD', EUR:'EUR', GBP:'GBP', CHF:'CHF'};
   const VARLIKLER = ['HAS','TRY','USD','EUR','GBP','CHF'];
@@ -2141,7 +2145,7 @@
   }
 
   // ---------- SATIŞ EKRANI (sepet) ----------
-  let cart = { date: null, cariId:'', note:'', kalemler: [] };
+  let cart = { date: null, cariId:'', note:'', vade:'', kalemler: [] };
   let kalemFormTip = 'sarrafiye';
   let kf = {};
   let lastSavedIslem = null;
@@ -2284,6 +2288,13 @@
         <div class="field"><label>Müşteri / Cari</label><select id="isl-cari">${cariOptions}</select></div>
         <div class="field"><label>Not</label><input type="text" id="isl-note" placeholder="açıklama" value="${escapeAttr(cart.note)}"></div>
       </div>
+      <div class="field" style="margin-top:4px;"><label>Vade tarihi (vadeli satış · opsiyonel)</label>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+          <input type="date" id="isl-vade" value="${escapeAttr(cart.vade||'')}" style="max-width:200px;">
+          ${[7,15,30,60].map(g=>`<button class="btn-secondary btn-mini" data-vadegun="${g}" style="width:auto;">+${g} gün</button>`).join('')}
+          ${cart.vade?`<button class="btn-secondary btn-mini" data-vadegun="0" style="width:auto;">✕ Vadesiz</button>`:''}
+        </div>
+      </div>
 
       <h3 class="sub-title">Kalem Ekle</h3>
       <div class="type-tabs">
@@ -2315,6 +2326,12 @@
     document.getElementById('isl-date').addEventListener('change', e=>{ cart.date=e.target.value; });
     document.getElementById('isl-cari').addEventListener('change', e=>{ cart.cariId=e.target.value; renderYeni(body); });
     document.getElementById('isl-note').addEventListener('input', e=>{ cart.note=e.target.value; });
+    document.getElementById('isl-vade').addEventListener('change', e=>{ cart.vade=e.target.value||''; });
+    body.querySelectorAll('[data-vadegun]').forEach(b=>b.addEventListener('click', ()=>{
+      const g = parseInt(b.getAttribute('data-vadegun'),10);
+      cart.vade = g>0 ? tarihEkleGun(cart.date||todayStr(), g) : '';
+      renderYeni(body);
+    }));
     body.querySelectorAll('[data-rmcart]').forEach(b=>b.addEventListener('click', ()=>{
       kalemSil(b.getAttribute('data-rmcart'), body);
     }));
@@ -2324,7 +2341,7 @@
       document.getElementById('cancelEditBtn').addEventListener('click', ()=>{
         editingIslemId = null;
         const pk = data.cariler.find(c=>c.isDefault);
-        cart = { date: todayStr(), cariId: pk?pk.id:'', note:'', kalemler: [] };
+        cart = { date: todayStr(), cariId: pk?pk.id:'', note:'', vade:'', kalemler: [] };
         renderYeni(body);
       });
     }
@@ -2350,7 +2367,7 @@
   }
 
   function onEditIslem(isl){
-    cart = { date: isl.date, cariId: isl.cariId||'', note: isl.note||'', kalemler: JSON.parse(JSON.stringify(isl.kalemler)) };
+    cart = { date: isl.date, cariId: isl.cariId||'', note: isl.note||'', vade: isl.vade||'', kalemler: JSON.parse(JSON.stringify(isl.kalemler)) };
     editingIslemId = isl.id;
     lastSavedIslem = null;
     resetKalemForm();
@@ -3068,14 +3085,14 @@
   async function saveIslem(){
     if(!cart.kalemler.length){ toast('Önce en az bir kalem ekleyin'); return; }
     if(editingIslemId){
-      const ok = await updateIslemSafe(editingIslemId, { date: cart.date, cariId: cart.cariId||null, note: cart.note||'', kalemler: cart.kalemler, editedBy: activeUserId, editedAt: Date.now() });
+      const ok = await updateIslemSafe(editingIslemId, { date: cart.date, cariId: cart.cariId||null, note: cart.note||'', vade: cart.vade||'', kalemler: cart.kalemler, editedBy: activeUserId, editedAt: Date.now() });
       if(!ok) return;
       await envanterKalemSonrasiGuncelle(cart.kalemler);
       toast('İşlem güncellendi');
       lastSavedIslem = data.islemler.find(i=>i.id===editingIslemId) || null;
       editingIslemId = null;
     } else {
-      const isl = { id: uid('isl'), date: cart.date, createdAt: Date.now(), userId: activeUserId, cariId: cart.cariId||null, note: cart.note||'', kalemler: cart.kalemler };
+      const isl = { id: uid('isl'), date: cart.date, createdAt: Date.now(), userId: activeUserId, cariId: cart.cariId||null, note: cart.note||'', vade: cart.vade||'', kalemler: cart.kalemler };
       const ok = await appendIslemSafe(isl);
       if(!ok) return;
       await envanterKalemSonrasiGuncelle(isl.kalemler);
@@ -3084,7 +3101,7 @@
       gunlukIslemSayaciKontrolEt();
     }
     const pk = data.cariler.find(c=>c.isDefault);
-    cart = { date: todayStr(), cariId: pk?pk.id:'', note:'', kalemler: [] };
+    cart = { date: todayStr(), cariId: pk?pk.id:'', note:'', vade:'', kalemler: [] };
     resetKalemForm();
     renderMain();
   }
@@ -3443,7 +3460,7 @@
 
   // ---------- CARİLER (admin) ----------
   let openCariId = null;
-  let newCari = {name:'', tip:'musteri', telefon:'', note:''};
+  let newCari = {name:'', tip:'musteri', segment:'kuyumcu', telefon:'', note:''};
   let kodForm = { kod:'AG', date:null, productId:'', quantity:'', priceMode:'TL', unitPrice:'', hasPrice:'', currency:'TRY', tutar:'', hedefCariId:'', hedefVarlik:'TRY',
     msAramaQ:'', msSecilenId:'', msTutar:'',
     siFiltre:{grup:'', gramMin:'', gramMax:'', milyem:'', tarihBas:'', tarihBit:''}, siSecilenId:'', siTutar:'',
@@ -3452,7 +3469,10 @@
 
   function renderCariler(body){
     const st = computeState(data.islemler);
-    const cardsHtml = data.cariler.length ? data.cariler.map(c=>{
+    const gorunenCariler = cariSegmentFiltre ? data.cariler.filter(c=>c.segment===cariSegmentFiltre) : data.cariler;
+    const vadeListesi = tumVadeliAcikKalemler();
+    const gecikenSayi = vadeListesi.filter(p=>p.gun<0).length, yaklasanSayi = vadeListesi.filter(p=>p.gun>=0 && p.gun<=7).length;
+    const cardsHtml = gorunenCariler.length ? gorunenCariler.map(c=>{
       const bal = st.cariBal[c.id] || {HAS:0,TRY:0,USD:0,EUR:0,GBP:0,CHF:0};
       const badges = VARLIKLER.filter(v=>Math.abs(bal[v])>0.005).map(v=>{
         const cls = bal[v]>0?'pos':'neg';
@@ -3461,7 +3481,7 @@
       return `
         <div class="cari-card" data-opencari="${c.id}">
           <div class="cari-card-row">
-            <div><div class="cari-name">${escapeHtml(c.name)}</div><div class="cari-type">${CARI_TIP_LABEL[c.tip]}${c.telefon?' · '+escapeHtml(c.telefon):''}</div></div>
+            <div><div class="cari-name">${escapeHtml(c.name)}</div><div class="cari-type">${CARI_TIP_LABEL[c.tip]}${cariSegmentEtiketi(c)?' · '+cariSegmentEtiketi(c):''}${c.telefon?' · '+escapeHtml(c.telefon):''}${(()=>{ const g=vadeListesi.filter(p=>p.cari.id===c.id && p.gun<0).length; return g?` · <span style="color:var(--red);font-weight:700;">⏰ ${g} vadesi geçmiş</span>`:''; })()}</div></div>
             <div class="cari-bal-badges">${badges || '<span class="subtle-note">bakiye yok</span>'}</div>
           </div>
           ${openCariId===c.id ? cariDetailHtml(c, st) : ''}
@@ -3470,6 +3490,8 @@
 
     body.innerHTML = `
       <h2 class="section-title">Cariler</h2>
+      ${raporAkordiyon('vadeTakibi', `⏰ Vade Takibi${gecikenSayi?` — ${gecikenSayi} gecikmiş`:''}${yaklasanSayi?` · ${yaklasanSayi} yaklaşan (7 gün)`:''}`, vadeTablosuHtml(vadeListesi, true))}
+      <div class="seg" style="margin:8px 0;"><button data-segfiltre="" class="${!cariSegmentFiltre?'on':''}">Tümü</button>${Object.entries(CARI_SEGMENT_LABEL).map(([k,v])=>`<button data-segfiltre="${k}" class="${cariSegmentFiltre===k?'on':''}">${v}</button>`).join('')}</div>
       <p class="subtle-note">Her cari HAS, TL, USD ve EUR bakiyelerini <b>ayrı ayrı</b> tutar — hiçbir varlık otomatik başka birine çevrilmez. Pozitif = cari size borçlu, negatif = siz cariye borçlusunuz.</p>
       <div>${cardsHtml}</div>
       <hr class="divider">
@@ -3479,6 +3501,7 @@
         <div class="field"><label>Tip</label><select id="nc-tip"><option value="musteri" ${newCari.tip==='musteri'?'selected':''}>Müşteri</option><option value="toptanci" ${newCari.tip==='toptanci'?'selected':''}>Toptancı</option><option value="personel" ${newCari.tip==='personel'?'selected':''}>Personel</option><option value="banka" ${newCari.tip==='banka'?'selected':''}>Banka</option></select></div>
       </div>
       <div class="form-grid">
+        <div class="field"><label>Müşteri Tipi</label><select id="nc-seg">${Object.entries(CARI_SEGMENT_LABEL).map(([k,v])=>`<option value="${k}" ${newCari.segment===k?'selected':''}>${v}</option>`).join('')}</select></div>
         <div class="field"><label>Telefon (opsiyonel)</label><input id="nc-tel" type="text" value="${escapeAttr(newCari.telefon)}"></div>
         <div class="field"><label>Not (opsiyonel)</label><input id="nc-note" type="text" value="${escapeAttr(newCari.note)}"></div>
       </div>
@@ -3494,11 +3517,18 @@
     document.getElementById('nc-name').addEventListener('input', e=>{ newCari.name=e.target.value; });
     document.getElementById('nc-tip').addEventListener('change', e=>{ newCari.tip=e.target.value; });
     document.getElementById('nc-tel').addEventListener('input', e=>{ newCari.telefon=e.target.value; });
+    document.getElementById('nc-seg').addEventListener('change', e=>{ newCari.segment=e.target.value; });
+    body.querySelectorAll('[data-raporbolum]').forEach(b=>b.addEventListener('click', ()=>{ const id=b.getAttribute('data-raporbolum'); raporAcikBolumler[id]=!raporAcikBolumler[id]; renderCariler(body); }));
+    body.querySelectorAll('[data-segfiltre]').forEach(b=>b.addEventListener('click', ()=>{ cariSegmentFiltre=b.getAttribute('data-segfiltre'); renderCariler(body); }));
+    body.querySelectorAll('[data-cariseg]').forEach(sel=>sel.addEventListener('change', e=>{
+      const c = data.cariler.find(x=>x.id===sel.getAttribute('data-cariseg')); if(!c) return;
+      c.segment = e.target.value; saveData(); toast('Müşteri tipi güncellendi'); renderCariler(body);
+    }));
     document.getElementById('nc-note').addEventListener('input', e=>{ newCari.note=e.target.value; });
     document.getElementById('addCariBtn').addEventListener('click', ()=>{
       if(!newCari.name.trim()){ toast('Lütfen bir ad girin'); return; }
-      data.cariler.push({id:uid('cari'), name:newCari.name.trim(), tip:newCari.tip, telefon:newCari.telefon, note:newCari.note});
-      newCari = {name:'', tip:'musteri', telefon:'', note:''};
+      data.cariler.push({id:uid('cari'), name:newCari.name.trim(), tip:newCari.tip, segment:(newCari.tip==='banka'||newCari.tip==='sube'||newCari.tip==='personel')?'':newCari.segment, telefon:newCari.telefon, note:newCari.note});
+      newCari = {name:'', tip:'musteri', segment:'kuyumcu', telefon:'', note:''};
       saveData(); renderCariler(body); toast('Cari eklendi');
     });
     body.querySelectorAll('[data-delcari]').forEach(b=>b.addEventListener('click', (e)=>{
@@ -3569,6 +3599,47 @@
   // Bir carinin TÜM hareketlerini kronolojik (en eski önce) işler, her satırda o andan
   // sonraki TÜM varlıkların (HAS/TL/USD/EUR/GBP/CHF) anlık bakiyesini yakalar. Hem ekrandaki
   // Hareketler listesi hem de yazdırılan Ekstre AYNI bu fonksiyonu kullanır — ikisi hep tutarlı.
+  // ---------- VADE TAKİBİ (toptancı) ----------
+  function tarihEkleGun(tarih, gun){ const d=new Date(tarih+'T12:00:00'); d.setDate(d.getDate()+gun); return d.toISOString().slice(0,10); }
+  function vadeGunFarki(a, b){ return Math.round((new Date(a+'T12:00:00') - new Date(b+'T12:00:00'))/864e5); }
+  // Carinin açık (henüz kapanmamış) alacak parçalarını FIFO mantığıyla bulur: cariyi borçlandıran
+  // her hareket bir "parça" açar; tahsilatlar en eski parçadan başlayarak kapatır. Varlıklar ayrı
+  // ayrı (HAS, TL, USD...) hesaplanır. Vadesi girilmemiş parçaların vadesi işlem tarihidir.
+  function cariAcikVadeler(c){
+    const { satirlar } = cariHareketSatirlariniHesapla(c);
+    const acik = {}, alacakHavuzu = {};
+    satirlar.forEach(s=>{
+      const v = s.varlik; acik[v] = acik[v]||[]; alacakHavuzu[v] = alacakHavuzu[v]||0;
+      if(s.sign>0){
+        let m = s.miktar;
+        const mahsup = Math.min(m, alacakHavuzu[v]); m -= mahsup; alacakHavuzu[v] -= mahsup;
+        if(m>0.005) acik[v].push({ isl:s.isl, varlik:v, kalan:m, toplam:s.miktar, vade:s.isl.vade||'', tarih:s.isl.date });
+      } else {
+        let m = s.miktar;
+        while(m>0.005 && acik[v].length){ const p = acik[v][0]; const d = Math.min(p.kalan, m); p.kalan -= d; m -= d; if(p.kalan<=0.005) acik[v].shift(); }
+        if(m>0.005) alacakHavuzu[v] += m;
+      }
+    });
+    const bugun = todayStr();
+    return Object.values(acik).flat().map(p=>{ const vt = p.vade||p.tarih; return Object.assign(p, { vadeTarihi:vt, gun:vadeGunFarki(vt, bugun), vadeli:!!p.vade }); });
+  }
+  function tumVadeliAcikKalemler(){
+    const liste = [];
+    (data.cariler||[]).forEach(c=>{ if(c.tip==='banka'||c.tip==='sube') return; cariAcikVadeler(c).forEach(p=>{ if(p.vadeli) liste.push(Object.assign({cari:c}, p)); }); });
+    return liste.sort((a,b)=>a.vadeTarihi.localeCompare(b.vadeTarihi));
+  }
+  function vadeDurumEtiketi(p){
+    if(p.gun<0) return `<span style="color:var(--red);font-weight:700;">${-p.gun} gün gecikti</span>`;
+    if(p.gun===0) return `<span style="color:var(--red);font-weight:700;">Bugün</span>`;
+    return `<span style="color:${p.gun<=7?'var(--gold)':'var(--ink-soft)'};">${p.gun} gün kaldı</span>`;
+  }
+  function vadeTablosuHtml(liste, cariSutunu){
+    if(!liste.length) return '<p class="subtle-note">Açık vadeli alacak yok.</p>';
+    return `<table class="asset-table"><thead><tr>${cariSutunu?'<th class="name-col">Cari</th>':''}<th class="name-col">İşlem</th><th class="name-col">Vade</th><th class="num">Kalan</th><th class="name-col">Durum</th></tr></thead><tbody>${
+      liste.map(p=>`<tr>${cariSutunu?`<td class="name-col">${escapeHtml(p.cari.name)}</td>`:''}<td class="name-col">#${p.isl.islemNo!=null?p.isl.islemNo:'—'} · ${fmtDate(p.tarih)}</td><td class="name-col">${fmtDate(p.vadeTarihi)}</td><td class="num">${fmtVarlik(p.kalan,p.varlik,2)} ${VARLIK_LABEL[p.varlik]}</td><td class="name-col">${vadeDurumEtiketi(p)}</td></tr>`).join('')
+    }</tbody></table>`;
+  }
+
   function cariHareketSatirlariniHesapla(c){
     // Mahsuplaşma gibi İKİ cariyi birden ilgilendiren işlemlerde, işlemin "ana" cari'si sadece
     // taraflardan biri olur (örn. Mahsuplaşma'yı kimin ekranından yaptıysanız o). Bu yüzden sadece
@@ -3674,6 +3745,8 @@
     return `<div class="cari-detail-inner" style="margin-top:12px;border-top:1px dashed var(--line);padding-top:10px;" onclick="event.stopPropagation()">
       <table class="asset-table"><thead><tr><th class="name-col">Varlık</th><th class="num">Alacağınız</th><th class="num">Borcunuz</th></tr></thead><tbody>${assetRows}</tbody></table>
       ${bekleyenBolumu}
+      ${(c.tip!=='banka' && c.tip!=='sube') ? `<div class="field" style="margin-top:8px;"><label>Müşteri Tipi</label><select data-cariseg="${c.id}"><option value="">—</option>${Object.entries(CARI_SEGMENT_LABEL).map(([k,v])=>`<option value="${k}" ${c.segment===k?'selected':''}>${v}</option>`).join('')}</select></div>` : ''}
+      ${(()=>{ const ac = cariAcikVadeler(c).filter(p=>p.vadeli); return ac.length ? `<h4 class="mini-title">⏰ Açık Vadeler (${ac.length})</h4>${vadeTablosuHtml(ac.sort((a,b)=>a.vadeTarihi.localeCompare(b.vadeTarihi)), false)}` : ''; })()}
       <button class="btn-secondary" data-printekstre="${c.id}" style="width:100%;margin:10px 0;">🖨️ Ekstreyi Yazdır</button>
       ${c.note?`<p class="subtle-note">${escapeHtml(c.note)}</p>`:''}
       <h4 class="mini-title">Hareketler${related.length>0?` (${related.length})`:''}</h4>
@@ -8291,7 +8364,7 @@ ${rfidSatir}^XZ`;
   function resetSessionState(){
     activeTab='panel';
     const pk = data.cariler.find(c=>c.isDefault);
-    cart = { date: todayStr(), cariId: pk?pk.id:'', note:'', kalemler: [] };
+    cart = { date: todayStr(), cariId: pk?pk.id:'', note:'', vade:'', kalemler: [] };
     resetKalemForm();
     kalemFormTip='sarrafiye';
     lastSavedIslem=null;
