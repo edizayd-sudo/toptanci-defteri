@@ -460,7 +460,7 @@
       const gun = (n)=>dun(n).toISOString().slice(0,10);
       const veri = JSON.parse(JSON.stringify(DEFAULT_DATA));
       veri.shopName = sira===0 ? 'Demo Kuyumculuk – Nişantaşı' : 'Demo Kuyumculuk – Kurtuluş';
-      veri.toptanciKullaniciT1 = true; // demo kullanıcıları korunur
+      veri.toptanciKullaniciT1 = true; veri.toptanciKullaniciT2 = true; // demo kullanıcıları korunur
       veri.users = [
         {id:'u_admin', name:'Admin', role:'admin', superAdmin:true},
         {id:'u_mehmet', name:'Mehmet Kaya', role:'admin'},
@@ -587,7 +587,7 @@
     shopName:'Kuyumcu Defteri',
     users: [
       {id:'u_admin', name:'Admin', role:'admin', password:'1249', superAdmin:true},
-      {id:'u_suleyman', name:'Süleyman', role:'calisan'}
+      {id:'u_suleyman', name:'Süleyman', role:'admin'}
     ],
     productTypes: [
       {id:'pt_g22_025', name:'0.25 gr 22 Ayar GR', milyem:916, unit:'adet', adetAgirlik:0.25, iscilikInfo:null, grup:'gram'},
@@ -1043,9 +1043,14 @@
     // TOPTANCI TEK SEFERLİK: perakende sürümden gelen kullanıcıları sil, yalnızca Admin + Süleyman kalsın.
     if(!d.toptanciKullaniciT1){
       out.users = out.users.filter(u=>u.superAdmin===true || u.name==='Admin');
-      if(!out.users.some(u=>u.name==='Süleyman')) out.users.push({id:'u_suleyman', name:'Süleyman', role:'calisan'});
+      if(!out.users.some(u=>u.name==='Süleyman')) out.users.push({id:'u_suleyman', name:'Süleyman', role:'admin'});
       out.primKurallari = [];
       out.toptanciKullaniciT1 = true;
+    }
+    // TOPTANCI TEK SEFERLİK (T2): Süleyman yönetici yapılır.
+    if(!d.toptanciKullaniciT2){
+      out.users.forEach(u=>{ if(u.name==='Süleyman') u.role='admin'; });
+      out.toptanciKullaniciT2 = true;
     }
 
     const AYAR_MILYEM_OLD = {'8':333,'14':585,'18':750,'21':875,'22':916,'24':995,'HAS':1000};
