@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1">
-<title>Kuyumcu Defteri</title>
+<title>Toptancı Defteri</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,700&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -334,8 +334,11 @@
   // tutulur (cihaza özeldir, senkronize olmaz — zaten amacı bu). Ortak (shared:true)
   // veriler Supabase'deki kv_store tablosunda tutulur, tüm cihazlarda görünür.
   // ============================================================
-  const SUPABASE_URL = 'https://cvnuirjdvkraaffditsl.supabase.co';
-  const SUPABASE_KEY = 'sb_publishable_Y2y20YDukhurlOvgFVaiEA_5ExH0Orc';
+  // TOPTANCI DEFTERİ — kendi (yeni) Supabase projesinin bilgileri buraya yazılır.
+  // Esa/Cancik projesinin anahtarları BİLEREK kaldırıldı; bu sürüm o veriye bağlanmaz.
+  // Tablo kurulumu: supabase/kv_store.sql
+  const SUPABASE_URL = '';   // örn. 'https://xxxxxxxx.supabase.co'
+  const SUPABASE_KEY = '';   // örn. 'sb_publishable_...'
   const SB_HEADERS = { 'apikey': SUPABASE_KEY, 'Authorization': 'Bearer ' + SUPABASE_KEY };
 
   window.storage = {
@@ -427,8 +430,8 @@
   // SUPABASE BLOĞU SONU
   // ============================================================
 
-  const STORAGE_KEY_PREFIX = 'kuyumcu-shopdata-';
-  const REGISTRY_KEY = 'kuyumcu-workspaces-v1';
+  const STORAGE_KEY_PREFIX = 'toptanci-shopdata-';
+  const REGISTRY_KEY = 'toptanci-workspaces-v1';
   const OLD_KEY_V4 = 'kuyumcu-data-v4';
   const OLD_KEY_V3 = 'kuyumcu-data-v3';
   const root = document.getElementById('root');
@@ -567,11 +570,11 @@
     {code:'DZ', label:'Bakiye Düzeltme', desc:'Carinin bir varlıktaki bakiyesini kasa/stoğa hiç dokunmadan doğrudan doğru rakama ayarlar'}
   ];
 
-  const APP_VERSION = 'v203-Supabase — 2026-10-29';
+  const APP_VERSION = 'T1-Toptancı — 2026-12-03';
   // Uygulamaya girişte istenen genel erişim şifresi. Bu, kullanıcı bazlı Yönetici
   // şifrelerinden farklı — linke rastlayan yabancıların dükkan listesine bile
   // erişememesi için en dıştaki kapı. Bir kez doğru girilince bu cihazda hatırlanır.
-  const APP_ACCESS_PASSWORD = '2025esa';
+  const APP_ACCESS_PASSWORD = 'toptanci2026'; // canlıya almadan önce değiştirin
   function isAppUnlocked(){ if(DEMO_MODU) return true; try{ return localStorage.getItem('kt_app_unlocked')==='1'; } catch(e){ return false; } }
   function setAppUnlocked(){ try{ localStorage.setItem('kt_app_unlocked','1'); } catch(e){} }
   const DEFAULT_DATA = {
@@ -958,37 +961,10 @@
       else { registry = {shops:[]}; await saveRegistry(); }
     } catch(e){ throw e; }
     if(registry.shops.length===0){
-      registry.shops = [
-        {id: uid('shop'), name:'ESA Nişantaşı'},
-        {id: uid('shop'), name:'CANCİK Kurtuluş'}
-      ];
+      registry.shops = [ {id: uid('shop'), name:'Merkez'} ];
       await saveRegistry();
     }
-    // TEK SEFERLİK güvenlik temizliği (bir daha tekrarlanmaz — bayrakla işaretlenir).
-    // "+ Yeni Dükkan Ekle" butonu kaldırıldığı için artık yeni yetkisiz dükkan
-    // oluşturulamıyor; bu yüzden burada her seferinde kontrol etmeye gerek yok, sadece
-    // DAHA ÖNCE oluşmuş yetkisiz kayıtlar bir kez temizlenir. Türkçe "İ" harfinin
-    // standart toLowerCase() ile yanlış küçüldüğü bilinen hatadan kaçınmak için
-    // toLocaleLowerCase('tr-TR') kullanılır (örn. "CANCİK" yanlışlıkla silinmesin diye).
-    if(!registry.temizlikYapildiV2){
-      function izinliMi(name){
-        const n = (name||'').toLocaleLowerCase('tr-TR');
-        return n.indexOf('esa')>-1 || n.indexOf('cancik')>-1;
-      }
-      const silinecekler = registry.shops.filter(s=> !izinliMi(s.name));
-      registry.shops = registry.shops.filter(s=> izinliMi(s.name));
-      if(!registry.shops.some(s=>(s.name||'').toLocaleLowerCase('tr-TR').indexOf('esa')>-1)){
-        registry.shops.push({id: uid('shop'), name:'ESA Nişantaşı'});
-      }
-      if(!registry.shops.some(s=>(s.name||'').toLocaleLowerCase('tr-TR').indexOf('cancik')>-1)){
-        registry.shops.push({id: uid('shop'), name:'CANCİK Kurtuluş'});
-      }
-      registry.temizlikYapildiV2 = true;
-      await saveRegistry();
-      for(const s of silinecekler){
-        try{ await window.storage.delete(shopDataKey(s.id), true); } catch(e){ /* zaten yoksa sorun değil */ }
-      }
-    }
+    // Not: perakende sürümdeki "ESA/CANCİK dışındaki dükkanları sil" temizliği toptancıda kaldırıldı.
   }
   async function saveRegistry(){ try{ await storageSetRetry(REGISTRY_KEY, JSON.stringify(registry), true); } catch(e){} }
   function currentShopName(){ const s=registry.shops.find(x=>x.id===activeShopId); return s?s.name:''; }
@@ -1795,7 +1771,7 @@
     const card = document.getElementById('shopCard') || root.querySelector('.login-card');
     card.innerHTML = `
       <h1>Yeni Dükkan</h1>
-      <p>Dükkanınıza bir isim verin (örn. ESA, CANCİK)</p>
+      <p>Dükkanınıza bir isim verin (örn. Merkez, Kapalıçarşı)</p>
       <div class="login-pass-box">
         <input id="new-shop-name" type="text" placeholder="Dükkan adı" autofocus>
         <div class="login-pass-btns">
@@ -5631,7 +5607,7 @@
       <p class="subtle-note">Seçtiğiniz banka hesabındaki tutar bu dükkanın carisinden düşer; hedef dükkanda <b>aynı isimli</b> banka carisi otomatik bulunur/oluşturulur ve tutar oraya eklenir.</p>
       <div class="field"><label>Kaynak Banka</label><select id="tr-banka">${data.cariler.filter(c=>c.tip==='banka').map(c=>`<option value="${c.id}" ${transferForm.bankaCariId===c.id?'selected':''}>${escapeHtml(c.name)}</option>`).join('')}</select></div>
       <div class="field"><label>Hedef Dükkandaki Banka</label><input id="tr-hedefbanka" list="tr-hedefbanka-list" value="${escapeAttr(transferForm.hedefBankaAdi || ((data.cariler.find(c=>c.id===transferForm.bankaCariId)||{}).name||''))}" placeholder="örn. Garanti Bankası"><datalist id="tr-hedefbanka-list">${(hedefBankaCache[transferForm.hedefShopId]||[]).map(n=>`<option value="${escapeAttr(n)}">`).join('')}</datalist></div>
-      <p class="subtle-note">Para farklı bir bankaya gidiyorsa (örn. ESA Ziraat → CANCİK Garanti) buraya karşı dükkandaki bankanın adını yazın veya listeden seçin. Karşı dükkanda bu isimde banka carisi yoksa otomatik açılır.</p>
+      <p class="subtle-note">Para farklı bir bankaya gidiyorsa (örn. Merkez Ziraat → Şube Garanti) buraya karşı dükkandaki bankanın adını yazın veya listeden seçin. Karşı dükkanda bu isimde banka carisi yoksa otomatik açılır.</p>
       <div class="field"><label>Tutar (TL)</label><input id="tr-btutar" type="text" inputmode="decimal" value="${transferForm.bTutar}" placeholder="0.00"></div>
       `}
       `}
@@ -9573,7 +9549,7 @@ ${rfidSatir}^XZ`;
     root.innerHTML = `
       <div class="login-wrap">
         <div class="login-card">
-          <h1>Kuyumcu Defteri</h1>
+          <h1>Toptancı Defteri</h1>
           <p>Devam etmek için erişim şifresini girin.</p>
           <div class="login-pass-box">
             <input id="app-gate-pass" type="password" placeholder="Şifre" autofocus>
@@ -9601,6 +9577,10 @@ ${rfidSatir}^XZ`;
   }
 
   async function bootAfterGate(){
+    if(!DEMO_MODU && (!SUPABASE_URL || !SUPABASE_KEY)){
+      root.innerHTML = '<div class="loading-screen">Supabase bağlantısı henüz ayarlanmadı.<br>index.html içindeki SUPABASE_URL ve SUPABASE_KEY alanlarını yeni projenin bilgileriyle doldurun.</div>';
+      return;
+    }
     try{
       await loadRegistry();
       appStage='shop';
