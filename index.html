@@ -7188,6 +7188,98 @@ ${rfidSatir}^XZ`;
   // ---------- RAPORLAR / PERFORMANS (sadece Süper Yönetici) ----------
   let raporFiltre = {from:'', to:'', cariMod:'tumu'}; // cariMod: 'tumu' | 'perakende'
   let satisRaporMod = 'ozet'; // 'ozet' | 'detay'
+  // ================= TOPTANCI RAPORLARI =================
+  let hasKasaGun = '';      // Günlük Has Kasası tarihi (boşsa bugün)
+  let ekstreCariId = '';    // Cari Ekstre raporunda seçili cari
+  function ayarEtiketi(milyem){
+    const m = Number(milyem)||0;
+    const p = AYAR_PRESETS.find(a=>a.milyem===m);
+    return p ? p.label+' ('+m+')' : m+' milyem';
+  }
+  function urunGram(pt, qty){ if(!pt) return 0; return pt.unit==='adet' ? (Number(qty)||0)*(parseFloat(pt.adetAgirlik)||0) : (Number(qty)||0); }
+  // Ürün stok adet/gramlarını ayar (milyem) bazında toplar. Gümüş ayrı tutulur.
+  function ayarBazliStok(st){
+    const g = {};
+    data.productTypes.forEach(pt=>{
+      if(pt.grup==='gumus') return;
+      const qty = st.gold[pt.id]||0; if(Math.abs(qty)<0.0005) return;
+      const key = Number(pt.milyem)||0;
+      g[key] = g[key] || {milyem:key, gram:0, has:0, urunler:[]};
+      const gr = urunGram(pt, qty);
+      g[key].gram += gr; g[key].has += gr*key/1000; g[key].urunler.push({pt, qty, gr});
+    });
+    return Object.values(g).sort((a,b)=>b.milyem-a.milyem);
+  }
+  function ayarBazliStokHtml(){
+    const st = computeStateGercek(data.islemler);
+    const satirlar = ayarBazliStok(st);
+    if(!satirlar.length) return '<p class="subtle-note">Stokta altın görünmüyor.</p>';
+    const harem = data.marketPrice.haremAlisTL||0;
+    const topGr = satirlar.reduce((t,r)=>t+r.gram,0), topHas = satirlar.reduce((t,r)=>t+r.has,0);
+    return `<p class="subtle-note">Barkodsuz (gram/adet) stok kartlarından hesaplanır; barkodlu mamul envanteri hariçtir. TL karşılığı Harem alış fiyatıyla (${harem?fmt(harem,'TRY')+'/has':'fiyat yok'}).</p>
+      <table class="asset-table"><thead><tr><th class="name-col">Ayar</th><th class="num">Gram</th><th class="num">Has</th><th class="num">TL karşılığı</th></tr></thead><tbody>${
+        satirlar.map(r=>`<tr><td class="name-col"><b>${ayarEtiketi(r.milyem)}</b><div style="font-size:11px;color:var(--ink-soft);">${r.urunler.map(u=>escapeHtml(u.pt.name)+': '+fmtNum(u.qty,u.pt.unit==='adet'?0:2)+(u.pt.unit==='adet'?' ad':' gr')).join(' · ')}</div></td><td class="num">${fmtNum(r.gram,2)}</td><td class="num">${fmtNum(r.has,3)}</td><td class="num">${harem?fmt(r.has*harem,'TRY'):'—'}</td></tr>`).join('')
+      }<tr><td class="name-col"><b>TOPLAM</b></td><td class="num"><b>${fmtNum(topGr,2)}</b></td><td class="num"><b>${fmtNum(topHas,3)}</b></td><td class="num"><b>${harem?fmt(topHas*harem,'TRY'):'—'}</b></td></tr></tbody></table>`;
+  }
+  // Seçilen günün has hareketi: açılış (önceki günlerin sonu), giren/çıkan (o günün sarrafiye kalemleri), kapanış.
+  function gunlukHasKasasiHtml(){
+    const gun = hasKasaGun || todayStr();
+    const gecerli = (data.islemler||[]);
+    const once = computeStateGercek(gecerli.filter(i=>i.date < gun));
+    const sonra = computeStateGercek(gecerli.filter(i=>i.date <= gun));
+    const stokHas = (st)=> data.productTypes.reduce((t,pt)=> pt.grup==='gumus' ? t : t + urunGram(pt, st.gold[pt.id]||0)*(Number(pt.milyem)||0)/1000, 0);
+    const cariHas = (st)=> Object.values(st.cariBal).reduce((t,b)=>t+(b.HAS||0),0);
+    const ayarlar = {};
+    let giren=0, cikan=0;
+    gecerli.filter(i=>i.date===gun && !i.transferOnayBekliyor && !i.transferReddedildi).forEach(isl=>isl.kalemler.forEach(k=>{
+      if(k.tip!=='sarrafiye') return;
+      const pt = data.productTypes.find(x=>x.id===k.productId); if(!pt || pt.grup==='gumus') return;
+      const gr = urunGram(pt, k.quantity), has = gr*(Number(pt.milyem)||0)/1000;
+      const a = ayarlar[pt.milyem] = ayarlar[pt.milyem] || {alisGr:0, satisGr:0, alisHas:0, satisHas:0};
+      if(k.yon==='alis'){ giren+=has; a.alisGr+=gr; a.alisHas+=has; } else { cikan+=has; a.satisGr+=gr; a.satisHas+=has; }
+    }));
+    const satir = (ad, a, b, fmtF)=>`<tr><td class="name-col">${ad}</td><td class="num">${fmtF(a)}</td><td class="num">${fmtF(b)}</td><td class="num">${(b-a)>=0?'+':''}${fmtF(b-a)}</td></tr>`;
+    const h = v=>fmtNum(v,3)+' has', tl = v=>fmt(v,'TRY');
+    return `<div class="field" style="max-width:220px;"><label>Gün</label><input type="date" id="hk-gun" value="${gun}"></div>
+      <div class="bal-grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));">
+        <div class="bal-card"><div class="bal-label">Açılış stok</div><div class="bal-value">${h(stokHas(once))}</div></div>
+        <div class="bal-card"><div class="bal-label">Giren (alış)</div><div class="bal-value" style="color:var(--green);">+${h(giren)}</div></div>
+        <div class="bal-card"><div class="bal-label">Çıkan (satış)</div><div class="bal-value" style="color:var(--red);">-${h(cikan)}</div></div>
+        <div class="bal-card gold"><div class="bal-label">Kapanış stok</div><div class="bal-value">${h(stokHas(sonra))}</div></div>
+      </div>
+      <table class="asset-table"><thead><tr><th class="name-col">Kalem</th><th class="num">Gün başı</th><th class="num">Gün sonu</th><th class="num">Değişim</th></tr></thead><tbody>
+        ${satir('Altın stok (has)', stokHas(once), stokHas(sonra), h)}
+        ${satir('Cari has bakiyeleri (net alacak)', cariHas(once), cariHas(sonra), h)}
+        ${satir('<b>Toplam has pozisyonu</b>', stokHas(once)+cariHas(once), stokHas(sonra)+cariHas(sonra), h)}
+        ${satir('TL nakit', once.kasa.TRY||0, sonra.kasa.TRY||0, tl)}
+        ${satir('USD nakit', once.kasa.USD||0, sonra.kasa.USD||0, v=>fmt(v,'USD'))}
+      </tbody></table>
+      ${Object.keys(ayarlar).length ? `<h4 class="mini-title">Ayar bazında günün hareketi</h4><table class="asset-table"><thead><tr><th class="name-col">Ayar</th><th class="num">Alış gr</th><th class="num">Satış gr</th><th class="num">Net has</th></tr></thead><tbody>${
+        Object.entries(ayarlar).sort((a,b)=>b[0]-a[0]).map(([m,a])=>`<tr><td class="name-col">${ayarEtiketi(m)}</td><td class="num">${fmtNum(a.alisGr,2)}</td><td class="num">${fmtNum(a.satisGr,2)}</td><td class="num">${(a.alisHas-a.satisHas)>=0?'+':''}${fmtNum(a.alisHas-a.satisHas,3)}</td></tr>`).join('')
+      }</tbody></table>` : '<p class="subtle-note">Bu gün altın alış/satış kaydı yok.</p>'}`;
+  }
+  // Tarih aralıklı cari ekstre (devir bakiyesiyle). Aralık, Raporlar'daki Başlangıç/Bitiş filtresidir.
+  function cariEkstreRaporHtml(){
+    const cariler = data.cariler.filter(c=>c.tip!=='sube');
+    if(!ekstreCariId || !cariler.some(c=>c.id===ekstreCariId)) ekstreCariId = (cariler.find(c=>!c.isDefault)||cariler[0]||{}).id || '';
+    const c = cariler.find(x=>x.id===ekstreCariId);
+    const sec = `<div class="field" style="max-width:360px;"><label>Cari</label><select id="ek-cari">${cariler.map(x=>`<option value="${x.id}" ${x.id===ekstreCariId?'selected':''}>${escapeHtml(x.name)}${cariSegmentEtiketi(x)?' · '+cariSegmentEtiketi(x):''}</option>`).join('')}</select></div>`;
+    if(!c) return sec+'<p class="subtle-note">Cari yok.</p>';
+    const from = raporFiltre.from || '0000-00-00', to = raporFiltre.to || '9999-12-31';
+    const { satirlar, aktifVarliklar } = cariHareketSatirlariniHesapla(c);
+    const onceki = satirlar.filter(s=>s.isl.date < from);
+    const devir = onceki.length ? onceki[onceki.length-1].bakiyeSonra : (()=>{ const ob=(data.opening.cariBal||{})[c.id]||{}; const o={}; VARLIKLER.forEach(v=>o[v]=Number(ob[v])||0); return o; })();
+    const donem = satirlar.filter(s=>s.isl.date>=from && s.isl.date<=to);
+    const kol = aktifVarliklar;
+    const bas = `<tr><th class="name-col">Tarih</th><th class="name-col">İşlem</th><th class="name-col">Açıklama</th><th class="name-col">Vade</th>${kol.map(v=>`<th class="num">${VARLIK_LABEL[v]} Borç</th><th class="num">${VARLIK_LABEL[v]} Alacak</th><th class="num">${VARLIK_LABEL[v]} Bakiye</th>`).join('')}</tr>`;
+    const devirSatir = `<tr><td class="name-col" colspan="4"><b>Devir</b> (${raporFiltre.from?fmtDate(raporFiltre.from)+' öncesi':'açılış'})</td>${kol.map(v=>`<td></td><td></td><td class="num"><b>${fmtVarlik(devir[v]||0,v,2)}</b></td>`).join('')}</tr>`;
+    const govde = donem.map(s=>`<tr><td class="name-col">${fmtDate(s.isl.date)}</td><td class="name-col">#${s.isl.islemNo!=null?s.isl.islemNo:'—'}</td><td class="name-col" style="font-size:12px;">${escapeHtml(s.aciklama||'')}</td><td class="name-col">${s.isl.vade&&s.sign>0?fmtDate(s.isl.vade):''}</td>${kol.map(v=>v===s.varlik?`<td class="num">${s.sign>0?fmtVarlik(s.miktar,v,2):''}</td><td class="num">${s.sign<0?fmtVarlik(s.miktar,v,2):''}</td><td class="num">${fmtVarlik(s.bakiyeSonra[v],v,2)}</td>`:`<td></td><td></td><td class="num" style="color:var(--ink-soft);">${fmtVarlik(s.bakiyeSonra[v],v,2)}</td>`).join('')}</tr>`).join('');
+    const son = donem.length ? donem[donem.length-1].bakiyeSonra : devir;
+    const sonSatir = `<tr><td class="name-col" colspan="4"><b>Dönem sonu bakiye</b></td>${kol.map(v=>`<td></td><td></td><td class="num"><b>${fmtVarlik(son[v]||0,v,2)}</b></td>`).join('')}</tr>`;
+    return sec + `<p class="subtle-note">Aralık: ${raporFiltre.from?fmtDate(raporFiltre.from):'başlangıç'} – ${raporFiltre.to?fmtDate(raporFiltre.to):'bugün'} (yukarıdaki tarih filtresi). Borç = cariyi borçlandıran, Alacak = tahsilat/ödeme. Pozitif bakiye = cari size borçlu.</p>
+      <table class="asset-table">${bas}${devirSatir}${govde}${sonSatir}</table>
+      <button class="btn-secondary" id="ek-yazdir" style="width:100%;margin-top:8px;">🖨️ Bu ekstreyi yazdır</button>`;
+  }
   let raporAcikBolumler = {}; // bolum id -> acik mi (varsayilan hepsi kapali)
   function raporAkordiyon(id, baslik, icerikHtml){
     const acik = !!raporAcikBolumler[id];
@@ -7580,6 +7672,9 @@ ${rfidSatir}^XZ`;
       </div>
 
 
+      ${raporAkordiyon('hasKasasi', '⚖️ Günlük Has Kasası', raporAcikBolumler.hasKasasi ? gunlukHasKasasiHtml() : '')}
+      ${raporAkordiyon('ayarStok', '🏷️ Ayar Bazlı Stok', raporAcikBolumler.ayarStok ? ayarBazliStokHtml() : '')}
+      ${raporAkordiyon('cariEkstre', '📄 Cari Ekstre (tarih aralıklı)', raporAcikBolumler.cariEkstre ? cariEkstreRaporHtml() : '')}
       ${raporAkordiyon('varlik', '🏛️ Net Toplam Varlık (Has)', varlikGecmisiHtml(st))}
       ${raporAkordiyon('satis', '💰 Satış Raporu', satisRaporHtml)}
       ${raporAkordiyon('personel', '👤 Personel Performans Raporu', personelRaporHtml)}
@@ -7593,6 +7688,15 @@ ${rfidSatir}^XZ`;
     document.getElementById('rp-to').addEventListener('change', e=>{ raporFiltre.to=e.target.value; renderRaporlar(body); });
     body.querySelectorAll('[data-rpcari]').forEach(b=>b.addEventListener('click', ()=>{ raporFiltre.cariMod=b.getAttribute('data-rpcari'); renderRaporlar(body); }));
     body.querySelectorAll('[data-raporbolum]').forEach(b=>b.addEventListener('click', ()=>{ const id=b.getAttribute('data-raporbolum'); raporAcikBolumler[id]=!raporAcikBolumler[id]; renderRaporlar(body); }));
+    if(document.getElementById('hk-gun')) document.getElementById('hk-gun').addEventListener('change', e=>{ hasKasaGun=e.target.value; renderRaporlar(body); });
+    if(document.getElementById('ek-cari')) document.getElementById('ek-cari').addEventListener('change', e=>{ ekstreCariId=e.target.value; renderRaporlar(body); });
+    if(document.getElementById('ek-yazdir')) document.getElementById('ek-yazdir').addEventListener('click', ()=>{
+      const c = data.cariler.find(x=>x.id===ekstreCariId); if(!c) return;
+      const st2 = computeState(data.islemler);
+      const from = raporFiltre.from || '0000-00-00', to = raporFiltre.to || '9999-12-31';
+      const related = data.islemler.filter(i=>(i.cariId===c.id || i.kalemler.some(k=>k.tip==='cari'&&k.cariId===c.id)) && i.date>=from && i.date<=to).sort((a,b)=>b.date.localeCompare(a.date)||b.createdAt-a.createdAt);
+      printEkstre(c, related, st2.cariBal[c.id] || {HAS:0,TRY:0,USD:0,EUR:0,GBP:0,CHF:0});
+    });
     body.querySelectorAll('[data-satisrapormod]').forEach(b=>b.addEventListener('click', ()=>{ satisRaporMod=b.getAttribute('data-satisrapormod'); renderRaporlar(body); }));
     body.querySelectorAll('[data-personelrapormod]').forEach(b=>b.addEventListener('click', ()=>{ personelRaporMod=b.getAttribute('data-personelrapormod'); renderRaporlar(body); }));
     if(document.getElementById('pr-personel-sec')) document.getElementById('pr-personel-sec').addEventListener('change', e=>{ personelRaporSecim=e.target.value; renderRaporlar(body); });
