@@ -579,7 +579,8 @@
   // şifrelerinden farklı — linke rastlayan yabancıların dükkan listesine bile
   // erişememesi için en dıştaki kapı. Bir kez doğru girilince bu cihazda hatırlanır.
   const APP_ACCESS_PASSWORD = 'toptanci2026'; // canlıya almadan önce değiştirin
-  function isAppUnlocked(){ if(DEMO_MODU) return true; try{ return localStorage.getItem('kt_app_unlocked')==='1'; } catch(e){ return false; } }
+  // Toptancı: giriş şifresi ekranı kapalı (kullanıcı isteği). Geri açmak için bu satırı eski hâline döndürün.
+  function isAppUnlocked(){ return true; }
   function setAppUnlocked(){ try{ localStorage.setItem('kt_app_unlocked','1'); } catch(e){} }
   const DEFAULT_DATA = {
     shopName:'Kuyumcu Defteri',
