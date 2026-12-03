@@ -2405,6 +2405,10 @@
       let price, toplamGosterim;
       const hasCarpan = hasGirisCarpani(pt, hasBirimOku(kf.hasFiyat)||0);
       const hasPlaceholder = pt ? (hasCarpan>1 ? pt.milyem/1000 : hasIcerikPerBirim(pt)) : 0;
+      // Toptancı: milyem + satış işçiliği → önerilen has fiyatı (gram bazlı ürünler)
+      const iscMil = pt ? (parseFloat(pt.iscilikInfo)||0) : 0;
+      const iscOneri = (pt && iscMil>0 && hasCarpan===1 && pt.unit!=='adet') ? (Number(pt.milyem)+iscMil)/1000 : 0;
+      if(girisModu==='has' && iscOneri && kf.yon==='satis' && !kf.hasFiyat){ kf.hasFiyat = String(iscOneri); }
       if(girisModu==='has'){
         price = 0;
         toplamGosterim = qty * hasCarpan * (hasBirimOku(kf.hasFiyat)||0);   // HAS cinsinden
@@ -2437,7 +2441,8 @@
         </div>
         ${girisModu==='has'
           ? `<div class="field"><label>Has Fiyatı (${hasCarpan>1?'gram başına':(pt&&pt.unit==='adet'?'adet başına':'gram başına')}) — örn. 0,735 veya 735</label><input id="kf-hasfiyat" type="text" inputmode="decimal" value="${escapeAttr(kf.hasFiyat||'')}" placeholder="${fmtNum(hasPlaceholder,4)}"></div>
-             <p class="subtle-note">Toplam has: ${fmtNum(toplamGosterim,4)} has</p>`
+             ${iscOneri ? `<p class="subtle-note">Milyem ${fmtNum(pt.milyem,0)} + işçilik ${fmtNum(iscMil,0)} = <b>${fmtNum(iscOneri,3)}</b> has/gr ${Math.abs((hasBirimOku(kf.hasFiyat)||0)-iscOneri)>0.0005?`<button class="btn-secondary btn-mini" id="kf-isc-uygula" style="width:auto;">Uygula</button>`:'✓'}</p>` : ''}
+             <p class="subtle-note" id="kf-has-toplam">Toplam has: ${fmtNum(toplamGosterim,4)} has</p>`
           : girisModu==='toplam'
           ? `<div class="field"><label>Toplam Ödenen/Alınan Tutar (TL)</label><input id="kf-toplam" type="text" inputmode="decimal" value="${kf.toplamTutar}" placeholder="örn. 44415"></div>
              <p class="subtle-note">Birim fiyat otomatik hesaplanır: ${qty>0?fmt(price,'TRY')+' / '+unitLabel:'—'}</p>`
@@ -2451,10 +2456,11 @@
       `;
       container.querySelectorAll('[data-kyon]').forEach(b=>b.addEventListener('click', ()=>{ kf.yon=b.dataset.kyon; renderKalemForm(container, body); wireEnterNav(container); }));
       container.querySelectorAll('[data-pmod]').forEach(b=>b.addEventListener('click', ()=>{ kf.priceEntryMode=b.dataset.pmod; renderKalemForm(container, body); wireEnterNav(container); }));
-      document.getElementById('kf-grup').addEventListener('change', e=>{ kf.selectedGrup=e.target.value; kf.productId=''; renderKalemForm(container, body); wireEnterNav(container); });
-      document.getElementById('kf-product').addEventListener('change', e=>{ kf.productId=e.target.value; renderKalemForm(container, body); wireEnterNav(container); });
+      document.getElementById('kf-grup').addEventListener('change', e=>{ kf.selectedGrup=e.target.value; kf.productId=''; kf.hasFiyat=''; renderKalemForm(container, body); wireEnterNav(container); });
+      document.getElementById('kf-product').addEventListener('change', e=>{ kf.productId=e.target.value; kf.hasFiyat=''; renderKalemForm(container, body); wireEnterNav(container); });
       document.getElementById('kf-qty').addEventListener('input', e=>{ kf.quantity=e.target.value.replace(/,/g,'.'); liveUpdate(); });
       if(document.getElementById('kf-price')) document.getElementById('kf-price').addEventListener('input', e=>{ kf.unitPrice=e.target.value.replace(/,/g,'.'); liveUpdate(); });
+      if(document.getElementById('kf-isc-uygula')) document.getElementById('kf-isc-uygula').addEventListener('click', ()=>{ kf.hasFiyat=String(iscOneri); renderKalemForm(container, body); wireEnterNav(container); });
       if(document.getElementById('kf-hasfiyat')) document.getElementById('kf-hasfiyat').addEventListener('input', e=>{ kf.hasFiyat=e.target.value.replace(/,/g,'.'); liveUpdate(); });
       if(document.getElementById('kf-toplam')) document.getElementById('kf-toplam').addEventListener('input', e=>{ kf.toplamTutar=e.target.value.replace(/,/g,'.'); liveUpdate(); });
       if(document.getElementById('kf-gramfiyat')) document.getElementById('kf-gramfiyat').addEventListener('input', e=>{ kf.gramFiyat=e.target.value.replace(/,/g,'.'); liveUpdate(); });
@@ -2494,7 +2500,7 @@
         let p2, toplam2;
         if(girisModu==='has'){
           { const hv2 = hasBirimOku(kf.hasFiyat)||0; toplam2 = q2 * hasGirisCarpani(pt, hv2) * hv2; }
-          const note = container.querySelector('.subtle-note');
+          const note = container.querySelector('#kf-has-toplam');
           if(note) note.textContent = 'Toplam has: '+fmtNum(toplam2,4)+' has';
           const strip = container.querySelector('.total-strip b');
           if(strip) strip.textContent = fmtNum(toplam2,2)+' has';
@@ -6977,9 +6983,9 @@ ${rfidSatir}^XZ`;
       </div>
       <div class="form-grid">
         ${form.unit==='adet' ? `<div class="field"><label>Adet Başına Ağırlık (gram)</label><input id="pf-agirlik" type="text" inputmode="decimal" value="${form.adetAgirlik}" placeholder="örn. 1.75"></div>` : '<div></div>'}
-        <div class="field"><label>İşçilik (milyem, bilgi amaçlı)</label><input id="pf-iscilik" type="text" inputmode="decimal" value="${form.iscilikInfo}" placeholder="opsiyonel referans değer"></div>
+        <div class="field"><label>Satış İşçiliği (milyem)</label><input id="pf-iscilik" type="text" inputmode="decimal" value="${form.iscilikInfo==null?'':form.iscilikInfo}" placeholder="örn. 25 (585+25 → 0,610 has/gr)"></div>
       </div>
-      <p class="subtle-note">İşçilik alanı sadece bilgi/referans amaçlıdır. Gerçek işçilik maliyeti, bu ürünü sabit milyeminden farklı bir fiyattan aldığınız her işlemden otomatik hesaplanıp Kasa'da birikir.</p>
+      <p class="subtle-note">Satış İşçiliği girilirse Satış Ekranı'nda "Has Fiyatı Gir" seçildiğinde satış has fiyatı otomatik <b>(milyem + işçilik) / 1000</b> olarak önerilir (gram bazlı ürünlerde). Gerçek işçilik maliyeti, bu ürünü sabit milyeminden farklı bir fiyattan aldığınız her işlemden otomatik hesaplanıp Kasa'da birikir.</p>
       <div class="field"><label>Gerçek / Satılabilir Milyem (opsiyonel — özellikle hurda için)</label><input id="pf-realizable" type="text" inputmode="decimal" value="${form.realizableMilyem}" placeholder="örn. 575"></div>
       <p class="subtle-note">Bu ürünü toptancıya/rafineriye gerçekte satabildiğiniz milyem değeridir (genelde nominal ayardan biraz düşüktür). Girilirse, bu ürünün her ALIŞında — satışı beklemeden — "ödenen has" ile "gerçek satılabilir has" arasındaki fark anlık kâr olarak Panel'e ve toplam kârlılığa işlenir.</p>
       <label style="display:flex;align-items:center;gap:8px;margin:10px 0;font-size:14px;"><input id="pf-favori" type="checkbox" ${form.favori?'checked':''} style="width:auto;"> ⭐ Sık satılan — Hızlı Satış/Alış'ta üstte kısayol olarak göster</label>
